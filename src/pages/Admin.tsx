@@ -83,7 +83,7 @@ export default function AdminPage() {
   if (!user?.isAdmin) {
     return (
       <>
-        <PageHeader title="Admin" />
+        <PageHeader title="Administration" />
         <Card>
           <EmptyState title="Administrator access is required">
             Ask the owner of this TrackSphere server to add your email to <code className="text-slate-300">TS_ADMIN_EMAILS</code>.
@@ -119,7 +119,7 @@ export default function AdminPage() {
   return (
     <>
       <PageHeader
-        title="Admin"
+        title="Administration"
         subtitle="All devices on this server, including their owners. You can view history and queue controls."
         actions={<span className="pill pill-cyan"><Shield size={12} /> Administrator</span>}
       />

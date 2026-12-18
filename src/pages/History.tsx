@@ -1,32 +1,34 @@
-// History: movement trail on a map, day-grouped position list, summary numbers and CSV export.
+// History: filters, three summary numbers and the table of reported fixes.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Download } from "lucide-react";
-import MapView from "../components/MapView";
-import { Card, DeviceTabs, EmptyState, ErrorNote, PageHeader, Stat, Spinner } from "../components/ui";
+import { Activity, ChevronDown, Clock, Download, MapPin } from "lucide-react";
+import { Card, DeviceSelect, EmptyState, ErrorNote, PageHeader, Spinner, Stat } from "../components/ui";
 import { api, ApiError, type Device, type HistoryPoint } from "../lib/api";
-import { fmtCoord, fmtDistance, fmtTime, trailDistanceKm, csvFromHistory, downloadBlob, timeAgo } from "../lib/util";
-import { loadBasemap } from "../lib/basemaps";
+import { csvFromHistory, downloadBlob, fmtCoord, fmtDateTime, trailDistanceKm } from "../lib/util";
 import { useLive } from "../state/Auth";
 
 const WINDOWS = [
-  { hours: 1, label: "1 hour" },
-  { hours: 6, label: "6 hours" },
-  { hours: 24, label: "24 hours" },
-  { hours: 168, label: "7 days" },
+  { hours: 1, label: "Last 1h" },
+  { hours: 6, label: "Last 6h" },
+  { hours: 24, label: "Last 24h" },
+  { hours: 168, label: "Last 7d" },
 ];
+
+function fmtKm(km: number): string {
+  if (!Number.isFinite(km)) return "0 km";
+  if (km < 10) return `${km.toFixed(1).replace(/\.0$/, "")} km`;
+  return `${Math.round(km)} km`;
+}
 
 export default function HistoryPage() {
   const { tick } = useLive();
   const [devices, setDevices] = useState<Device[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [hours, setHours] = useState(24);
+  const [hours, setHours] = useState(6);
   const [points, setPoints] = useState<HistoryPoint[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingPoints, setLoadingPoints] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [fitCount, setFitCount] = useState(0);
-  const basemap = loadBasemap();
 
   const loadDevices = useCallback(async () => {
     try {
@@ -71,53 +73,9 @@ export default function HistoryPage() {
   }, [loadHistory, tick]);
 
   const selected = useMemo(() => devices.find((d) => d.id === selectedId) || null, [devices, selectedId]);
-
-  const summary = useMemo(() => {
-    if (points.length === 0) return { distance: 0, avgAccuracy: null as number | null, first: null as number | null, last: null as number | null, maxSpeed: 0 };
-    const distance = trailDistanceKm(points);
-    const acc = points.map((p) => p.accuracy).filter((a): a is number => typeof a === "number" && Number.isFinite(a));
-    const avgAccuracy = acc.length ? acc.reduce((s, a) => s + a, 0) / acc.length : null;
-    let maxSpeed = 0;
-    for (let i = 1; i < points.length; i++) {
-      const dt = (points[i].createdAt - points[i - 1].createdAt) / 3600_000;
-      if (dt > 0 && dt < 0.05) {
-        const seg = trailDistanceKm([points[i - 1], points[i]]);
-        maxSpeed = Math.max(maxSpeed, seg / dt);
-      }
-    }
-    return { distance, avgAccuracy, first: points[0].createdAt, last: points[points.length - 1].createdAt, maxSpeed };
-  }, [points]);
-
-  const days = useMemo(() => {
-    const map = new Map<string, HistoryPoint[]>();
-    for (const p of points) {
-      const key = new Date(p.createdAt).toDateString();
-      const list = map.get(key);
-      if (list) list.push(p);
-      else map.set(key, [p]);
-    }
-    return Array.from(map.entries()).map(([key, list]) => ({
-      key,
-      label: new Date(list[0].createdAt).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", year: "numeric" }),
-      points: [...list].reverse(),
-    }));
-  }, [points]);
-
-  const markerDevices = useMemo<Device[]>(() => {
-    if (!selected || points.length === 0) return [];
-    const last = points[points.length - 1];
-    return [
-      {
-        ...selected,
-        lat: last.lat,
-        lng: last.lng,
-        accuracy: last.accuracy,
-        battery: last.battery,
-        locationAt: last.createdAt,
-        status: selected.status === "active" ? "active" : selected.status,
-      },
-    ];
-  }, [selected, points]);
+  const distanceKm = useMemo(() => trailDistanceKm(points), [points]);
+  const rows = useMemo(() => [...points].reverse(), [points]);
+  const windowLabel = hours === 168 ? "7d" : `${hours}h`;
 
   const exportCsv = () => {
     if (!selected || points.length === 0) return;
@@ -137,15 +95,8 @@ export default function HistoryPage() {
   return (
     <>
       <PageHeader
-        title="Location History"
-        subtitle="Past positions are kept for up to 7 days. Pick a device and a time window."
-        actions={
-          selected ? (
-            <span className="pill pill-cyan">
-              <span className="live-dot" /> Updated {timeAgo(summary.last)}
-            </span>
-          ) : null
-        }
+        title="Location history"
+        subtitle="Every fix a device reported while tracking was live. Export it or narrow it to the last few hours."
       />
 
       {error ? (
@@ -162,122 +113,83 @@ export default function HistoryPage() {
         </Card>
       ) : (
         <>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <DeviceTabs devices={devices} value={selectedId} onChange={setSelectedId} />
-            <div className="flex flex-wrap items-center gap-1.5">
-              {WINDOWS.map((w) => (
-                <button
-                  key={w.hours}
-                  type="button"
-                  className={`btn btn-chip btn-sm ${hours === w.hours ? "border-cyan-400/50 bg-cyan-400/15 text-cyan-100" : "btn-ghost"}`}
-                  onClick={() => setHours(w.hours)}
+          <div className="card mb-4 flex flex-wrap items-center justify-between gap-3 p-3.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <DeviceSelect devices={devices} value={selectedId} onChange={setSelectedId} />
+              <div className="relative inline-flex items-center">
+                <Clock size={15} className="pointer-events-none absolute left-3.5 text-slate-400" />
+                <select
+                  aria-label="Time window"
+                  value={hours}
+                  onChange={(e) => setHours(Number(e.target.value))}
+                  className="h-[42px] cursor-pointer appearance-none rounded-xl border border-white/10 bg-[#081120]/90 pl-10 pr-9 text-sm font-medium text-slate-100 outline-none transition focus:border-cyan-400/50"
                 >
-                  {w.label}
-                </button>
-              ))}
-              <button type="button" className="btn btn-sm" onClick={exportCsv} disabled={points.length === 0}>
-                <Download size={14} /> Export CSV
-              </button>
+                  {WINDOWS.map((w) => (
+                    <option key={w.hours} value={w.hours}>
+                      {w.label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={15} className="pointer-events-none absolute right-3 text-slate-400" />
+              </div>
             </div>
+            <button type="button" className="btn" onClick={exportCsv} disabled={points.length === 0}>
+              <Download size={14} /> Export CSV
+            </button>
           </div>
 
-          {selected ? (
-            <>
-              <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <Stat label="Positions" value={points.length} hint={`Last ${WINDOWS.find((w) => w.hours === hours)?.label || `${hours} h`}`} />
-                <Stat label="Distance covered" value={fmtDistance(summary.distance)} hint="Straight lines between fixes" />
-                <Stat
-                  label="Average accuracy"
-                  value={summary.avgAccuracy !== null ? `±${Math.round(summary.avgAccuracy)} m` : "—"}
-                  hint="From the device GPS report"
-                />
-                <Stat
-                  label="Time range"
-                  value={summary.first ? fmtTime(summary.first) : "—"}
-                  hint={summary.last ? `to ${fmtTime(summary.last)}` : "No data in this window"}
-                />
-              </div>
+          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Stat label="Points" value={points.length} icon={<Activity size={15} />} />
+            <Stat label="Distance" value={fmtKm(distanceKm)} icon={<MapPin size={15} />} />
+            <Stat label="Window" value={windowLabel} icon={<Clock size={15} />} />
+          </div>
 
-              <div className="grid gap-4 lg:grid-cols-5">
-                <Card
-                  title={`Trail — ${selected.name}`}
-                  className="lg:col-span-3"
-                  bodyClass="p-3 sm:p-3"
-                  action={
-                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => setFitCount((c) => c + 1)}>
-                      Fit trail
-                    </button>
-                  }
-                >
+          <Card title="Reported fixes" bodyClass="p-0">
+            <div className="ts-scroll overflow-x-auto">
+              <table className="w-full min-w-[560px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-white/[0.06] text-[10.5px] uppercase tracking-[0.14em] text-slate-500">
+                    <th className="px-5 py-3 font-semibold">Time</th>
+                    <th className="px-5 py-3 font-semibold">Position</th>
+                    <th className="px-5 py-3 font-semibold">Accuracy</th>
+                    <th className="px-5 py-3 font-semibold">Battery</th>
+                  </tr>
+                </thead>
+                <tbody>
                   {loadingPoints && points.length === 0 ? (
-                    <div className="grid h-[380px] place-items-center">
-                      <Spinner label="Loading trail…" />
-                    </div>
-                  ) : points.length === 0 ? (
-                    <div className="grid h-[380px] place-items-center">
-                      <EmptyState title="No positions in this window">
-                        Try a longer window, or check that tracking is active on the phone.
-                      </EmptyState>
-                    </div>
-                  ) : (
-                    <MapView
-                      devices={markerDevices}
-                      selectedId={selected.id}
-                      trail={points.map((p) => ({ lat: p.lat, lng: p.lng }))}
-                      basemap={basemap}
-                      fitKey={`${selected.id}:${hours}:${fitCount}`}
-                      heightClass="h-[380px]"
-                    />
-                  )}
-                  <p className="mt-2 px-1 text-[11px] muted">
-                    Movement paths are approximate. A phone can report noisy positions when indoor accuracy is poor.
-                  </p>
-                </Card>
-
-                <Card
-                  title="Positions"
-                  className="lg:col-span-2"
-                  bodyClass="p-0"
-                  action={<span className="text-xs muted">{points.length} rows</span>}
-                >
-                  {days.length === 0 ? (
-                    <div className="p-4">
-                      <EmptyState title="Nothing recorded yet" />
-                    </div>
-                  ) : (
-                    <div className="ts-scroll max-h-[460px] overflow-auto">
-                      {days.map((day) => (
-                        <div key={day.key}>
-                          <div className="sticky top-0 z-10 border-y border-white/5 bg-[#080e1b]/95 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400 backdrop-blur">
-                            {day.label}
-                            <span className="ml-2 font-normal normal-case text-slate-500">{day.points.length} fixes</span>
-                          </div>
-                          <ul className="divide-y divide-white/5">
-                            {day.points.map((p) => (
-                              <li key={p.createdAt} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
-                                <div className="min-w-0">
-                                  <p className="font-mono text-xs text-slate-100">{fmtCoord(p.lat, p.lng)}</p>
-                                  <p className="text-[11px] muted">
-                                    {p.accuracy !== null && p.accuracy !== undefined ? `±${Math.round(p.accuracy)} m` : "accuracy n/a"}
-                                    {p.battery !== null && p.battery !== undefined ? ` · ${p.battery}%` : ""}
-                                  </p>
-                                </div>
-                                <span className="shrink-0 text-xs muted">{fmtTime(p.createdAt)}</span>
-                              </li>
-                            ))}
-                          </ul>
+                    <tr>
+                      <td colSpan={4} className="px-5 py-12 text-center">
+                        <div className="flex justify-center">
+                          <Spinner label="Loading positions…" />
                         </div>
-                      ))}
-                    </div>
+                      </td>
+                    </tr>
+                  ) : rows.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="px-5 py-14 text-center text-sm text-slate-400">
+                        No fixes recorded in this window.
+                      </td>
+                    </tr>
+                  ) : (
+                    rows.map((p, i) => (
+                      <tr key={`${p.createdAt}-${i}`} className="border-b border-white/[0.04] last:border-0">
+                        <td className="whitespace-nowrap px-5 py-3.5 text-slate-300">{fmtDateTime(p.createdAt)}</td>
+                        <td className="whitespace-nowrap px-5 py-3.5 font-mono text-xs text-slate-100">
+                          {fmtCoord(p.lat, p.lng)}
+                        </td>
+                        <td className="whitespace-nowrap px-5 py-3.5 text-slate-300">
+                          {p.accuracy !== null && p.accuracy !== undefined ? `±${Math.round(p.accuracy)} m` : "—"}
+                        </td>
+                        <td className="whitespace-nowrap px-5 py-3.5 text-slate-300">
+                          {p.battery !== null && p.battery !== undefined ? `${p.battery}%` : "—"}
+                        </td>
+                      </tr>
+                    ))
                   )}
-                </Card>
-              </div>
-            </>
-          ) : (
-            <Card>
-              <EmptyState title="Select a device above" />
-            </Card>
-          )}
+                </tbody>
+              </table>
+            </div>
+          </Card>
         </>
       )}
     </>

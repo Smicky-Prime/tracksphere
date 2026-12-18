@@ -1,24 +1,29 @@
-// Live Location: large map with follow mode, map layers and a fullscreen button.
+// Live Location: large HD map with place search, basemap switching, follow mode and fullscreen.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Crosshair, Layers, Maximize, MapPin } from "lucide-react";
 import { Link } from "react-router-dom";
 import MapView, { type TrailPoint } from "../components/MapView";
-import { DeviceTabs, EmptyState, ErrorNote, PageHeader, Spinner } from "../components/ui";
+import { DeviceSelect, EmptyState, ErrorNote, PageHeader, Spinner } from "../components/ui";
 import { api, ApiError, type Device, type HistoryPoint } from "../lib/api";
-import { BASEMAPS, loadBasemap, saveBasemap, type BasemapId } from "../lib/basemaps";
-import { fmtCoord, fmtSpeed, fmtTime, isFresh, statusInfo, timeAgo } from "../lib/util";
+import { loadBasemap, saveBasemap, type BasemapId } from "../lib/basemaps";
+import { fmtCoord, fmtTime } from "../lib/util";
 import { useLive } from "../state/Auth";
+
+function coordPill(device: Device): string | null {
+  if (typeof device.lat !== "number" || typeof device.lng !== "number") return null;
+  const lat = `${Math.abs(device.lat).toFixed(4)}° ${device.lat >= 0 ? "N" : "S"}`;
+  const lng = `${Math.abs(device.lng).toFixed(4)}° ${device.lng >= 0 ? "E" : "W"}`;
+  return `${lat}, ${lng}${device.accuracy ? ` · ±${Math.round(device.accuracy)} m` : ""}`;
+}
 
 export default function Live() {
   const { tick } = useLive();
   const [devices, setDevices] = useState<Device[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [trail, setTrail] = useState<TrailPoint[]>([]);
-  const [basemap, setBasemap] = useState<BasemapId>(loadBasemap());
-  const [follow, setFollow] = useState(true);
+  const [basemap, setBasemap] = useState<BasemapId>(() => loadBasemap());
+  const [follow, setFollow] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [fitKey, setFitKey] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
 
@@ -29,7 +34,10 @@ export default function Live() {
       setError(null);
       setSelectedId((current) => {
         if (current && data.devices.some((d) => d.id === current)) return current;
-        const preferred = data.devices.find((d) => d.status === "active" && d.lat !== null) || data.devices.find((d) => d.lat !== null) || data.devices[0];
+        const preferred =
+          data.devices.find((d) => d.status === "active" && d.lat !== null) ||
+          data.devices.find((d) => d.lat !== null) ||
+          data.devices[0];
         return preferred ? preferred.id : null;
       });
     } catch (err) {
@@ -91,14 +99,23 @@ export default function Live() {
     );
   }
 
+  const pill = selected ? coordPill(selected) : null;
+
   return (
     <>
       <PageHeader
         title="Live Location"
-        subtitle="Follow the selected device in real time. The trail shows the last 6 hours."
+        subtitle="Follow the devices that granted consent, with accuracy, speed and heading on the HD map."
         actions={
           selected ? (
-            <span className={statusInfo(selected).cls}>{statusInfo(selected).label}</span>
+            <>
+              <DeviceSelect devices={devices} value={selectedId} onChange={setSelectedId} />
+              {pill ? (
+                <span className="inline-flex items-center whitespace-nowrap rounded-full border border-cyan-400/25 bg-cyan-500/10 px-3.5 py-2 text-xs font-semibold text-cyan-200">
+                  {pill}
+                </span>
+              ) : null}
+            </>
           ) : null
         }
       />
@@ -112,103 +129,55 @@ export default function Live() {
       {devices.length === 0 ? (
         <div className="card p-6">
           <EmptyState title="No devices to show">
-            Connect a phone first: open <Link to="/connect" className="text-cyan-300 hover:underline">/connect</Link> on it and approve sharing.
+            Connect a phone first: open <Link to="/connect" className="text-cyan-300 hover:underline">/connect</Link> on it and
+            approve sharing.
           </EmptyState>
         </div>
       ) : (
-        <>
-          <DeviceTabs devices={devices} value={selectedId} onChange={setSelectedId} className="mb-3" />
-          <div ref={wrapperRef} className={`${fullscreen ? "h-screen w-screen bg-[#04060c] p-3" : ""}`}>
-            <MapView
-              devices={devices}
-              selectedId={selectedId}
-              trail={trail}
-              basemap={basemap}
-              onSelect={setSelectedId}
-              follow={follow}
-              fitKey={fitKey}
-              heightClass={fullscreen ? "h-[calc(100vh-24px)]" : "h-[62vh] min-h-[430px]"}
-            >
-              <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3">
-                {/* Top-left info card */}
-                {selected ? (
-                  <div className="pointer-events-auto card max-w-[290px] p-3.5 sm:max-w-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="font-display truncate text-base font-semibold text-white">{selected.name}</p>
-                      <span className={`pill ${isFresh(selected) ? "pill-cyan" : "pill-gray"}`}>{isFresh(selected) ? "Live" : "Stale"}</span>
-                    </div>
-                    <p className="mt-0.5 text-[11px] muted">{selected.publicId}</p>
-                    <p className="mt-2 flex items-center gap-1.5 text-sm text-slate-200">
-                      <MapPin size={14} className="text-cyan-300" /> {fmtCoord(selected.lat, selected.lng)}
-                    </p>
-                    <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-                      <span className="muted">Accuracy</span>
-                      <span className="text-right text-slate-200">{selected.accuracy ? `±${Math.round(selected.accuracy)} m` : "—"}</span>
-                      <span className="muted">Last fix</span>
-                      <span className="text-right text-slate-200">
-                        {selected.locationAt ? `${fmtTime(selected.locationAt)} · ${timeAgo(selected.locationAt)}` : "No fix"}
-                      </span>
-                      <span className="muted">Speed</span>
-                      <span className="text-right text-slate-200">{fmtSpeed(selected.speedKmh)}</span>
-                      <span className="muted">Battery</span>
-                      <span className="text-right text-slate-200">
-                        {selected.battery !== null && selected.battery !== undefined ? `${selected.battery}%${selected.charging ? " · charging" : ""}` : "—"}
-                      </span>
-                    </div>
-                    {selected.status !== "active" ? (
-                      <p className="mt-2 rounded-lg border border-amber-400/25 bg-amber-400/10 px-2.5 py-1.5 text-[11px] text-amber-200">
-                        {selected.status === "paused"
-                          ? "Tracking is paused. The last known position stays on the map."
-                          : selected.status === "revoked"
-                            ? "Tracking was revoked for this device."
-                            : "This device has not approved sharing yet."}
-                      </p>
-                    ) : null}
-                  </div>
-                ) : (
-                  <div />
-                )}
-
-                {/* Bottom toolbar */}
-                <div className="flex flex-wrap items-end justify-between gap-2">
-                  <div className="pointer-events-auto card flex flex-wrap items-center gap-1.5 p-2">
-                    <span className="flex items-center gap-1 px-1 text-[11px] font-semibold uppercase tracking-wider muted">
-                      <Layers size={13} /> Map
-                    </span>
-                    {BASEMAPS.map((b) => (
-                      <button
-                        key={b.id}
-                        type="button"
-                        onClick={() => pickBasemap(b.id)}
-                        className={`btn btn-chip btn-sm ${basemap === b.id ? "border-cyan-400/50 bg-cyan-400/15 text-cyan-100" : "btn-ghost"}`}
-                      >
-                        {b.label}
-                      </button>
-                    ))}
-                    <span className="mx-1 h-5 w-px bg-white/10" />
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${follow ? "border-cyan-400/50 bg-cyan-400/15 text-cyan-100" : "btn-ghost"}`}
-                      onClick={() => setFollow((v) => !v)}
-                      title="Keep the map centred on the selected device"
-                    >
-                      <Crosshair size={14} /> Follow {follow ? "on" : "off"}
-                    </button>
-                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => setFitKey((k) => k + 1)} title="Fit all devices">
-                      Fit all
-                    </button>
-                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => void toggleFullscreen()} title="Full screen">
-                      <Maximize size={14} /> {fullscreen ? "Exit" : "Full screen"}
-                    </button>
-                  </div>
-                  <span className="hidden rounded-full bg-black/45 px-2 py-1 text-[10px] text-slate-300 sm:inline">
-                    Trail: {Math.max(0, trail.length)} points
-                  </span>
+        <div ref={wrapperRef} className={fullscreen ? "fixed inset-0 z-50 bg-[#040911] p-3" : ""}>
+          <MapView
+            devices={devices}
+            selectedId={selectedId}
+            trail={trail}
+            basemap={basemap}
+            onBasemapChange={pickBasemap}
+            showStyleSwitch
+            searchable
+            onSelect={setSelectedId}
+            follow={follow}
+            onFollowToggle={() => setFollow((v) => !v)}
+            fullscreen={fullscreen}
+            onFullscreen={() => void toggleFullscreen()}
+            heightClass={fullscreen ? "h-[calc(100vh-24px)]" : "h-[calc(100vh-232px)] min-h-[520px]"}
+          >
+            {selected ? (
+              <div className="pointer-events-none absolute bottom-10 left-3 right-3 z-10 sm:bottom-3 sm:right-auto sm:max-w-[calc(100%-300px)]">
+                <div className="pointer-events-auto inline-block max-w-full truncate rounded-xl border border-white/10 bg-[#07101d]/90 px-3.5 py-2 text-xs text-slate-300 shadow-lg backdrop-blur-xl">
+                  <span className="font-semibold text-white">{selected.name}</span>
+                  <span className="mx-1.5 text-slate-600">·</span>
+                  {fmtCoord(selected.lat, selected.lng)}
+                  {selected.accuracy ? (
+                    <>
+                      <span className="mx-1.5 text-slate-600">·</span>±{Math.round(selected.accuracy)} m
+                    </>
+                  ) : null}
+                  {selected.locationAt ? (
+                    <>
+                      <span className="mx-1.5 text-slate-600">·</span>
+                      {fmtTime(selected.locationAt)}
+                    </>
+                  ) : null}
+                  {selected.status !== "active" ? (
+                    <>
+                      <span className="mx-1.5 text-slate-600">·</span>
+                      <span className="capitalize text-amber-300">{selected.status}</span>
+                    </>
+                  ) : null}
                 </div>
               </div>
-            </MapView>
-          </div>
-        </>
+            ) : null}
+          </MapView>
+        </div>
       )}
     </>
   );

@@ -1,9 +1,16 @@
-// Map styles. All are keyless. The preference is saved in localStorage.
+// Map styles. Light, Streets and Dark use OpenFreeMap vector tiles (HD, sharp labels).
+// Satellite and Terrain use Esri raster tiles with their own attribution.
 import type { StyleSpecification } from "maplibre-gl";
 
 export type BasemapId = "light" | "streets" | "dark" | "satellite" | "terrain";
 
-export type Basemap = { id: BasemapId; label: string; style: StyleSpecification; dark: boolean };
+export type Basemap = {
+  id: BasemapId;
+  label: string;
+  style: string | StyleSpecification;
+  attribution: string;
+  dark: boolean;
+};
 
 function rasterStyle(tiles: string[], attribution: string, background = "#0b1220", maxzoom = 19): StyleSpecification {
   return {
@@ -18,40 +25,38 @@ function rasterStyle(tiles: string[], attribution: string, background = "#0b1220
   } as StyleSpecification;
 }
 
-const vectorStyle = (url: string): StyleSpecification =>
-  ({ version: 8, sources: {}, layers: [], glyphs: "", sprite: "", ...( { url } as any) }) as unknown as StyleSpecification;
+const OPENFREEMAP_ATTRIBUTION = "OpenFreeMap © OpenMapTiles Data from OpenStreetMap";
 
 export const BASEMAPS: Basemap[] = [
   {
     id: "light",
     label: "Light",
     dark: false,
-    style: "https://tiles.openfreemap.org/styles/bright" as unknown as StyleSpecification,
+    attribution: OPENFREEMAP_ATTRIBUTION,
+    style: "https://tiles.openfreemap.org/styles/bright",
   },
   {
     id: "streets",
     label: "Streets",
     dark: false,
-    style: "https://tiles.openfreemap.org/styles/liberty" as unknown as StyleSpecification,
+    attribution: OPENFREEMAP_ATTRIBUTION,
+    style: "https://tiles.openfreemap.org/styles/liberty",
   },
   {
     id: "dark",
     label: "Dark",
     dark: true,
-    style: rasterStyle(
-      ["https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"],
-      "© OpenStreetMap contributors © CARTO",
-      "#0b1220",
-      19,
-    ),
+    attribution: OPENFREEMAP_ATTRIBUTION,
+    style: "https://tiles.openfreemap.org/styles/dark",
   },
   {
     id: "satellite",
     label: "Satellite",
     dark: true,
+    attribution: "Imagery © Esri, Maxar, Earthstar Geographics",
     style: rasterStyle(
       ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
-      "Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics",
+      "Imagery © Esri, Maxar, Earthstar Geographics",
       "#04060c",
       19,
     ),
@@ -60,16 +65,15 @@ export const BASEMAPS: Basemap[] = [
     id: "terrain",
     label: "Terrain",
     dark: false,
+    attribution: "Tiles © Esri — Esri, HERE, Garmin, USGS",
     style: rasterStyle(
       ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}"],
-      "Tiles © Esri — Source: Esri, HERE, Garmin, USGS",
+      "Tiles © Esri — Esri, HERE, Garmin, USGS",
       "#dfe7ef",
       19,
     ),
   },
 ];
-
-void vectorStyle;
 
 export function getBasemap(id: BasemapId | string | null | undefined): Basemap {
   return BASEMAPS.find((b) => b.id === id) || BASEMAPS[0];
