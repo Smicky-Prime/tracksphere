@@ -5,6 +5,7 @@ import MapView, { type TrailPoint } from "../components/MapView";
 import { DeviceSelect, EmptyState, ErrorNote, PageHeader, Spinner } from "../components/ui";
 import { api, ApiError, type Device, type HistoryPoint } from "../lib/api";
 import { loadBasemap, saveBasemap, type BasemapId } from "../lib/basemaps";
+import { normalizeNetworkLabel } from "../lib/network";
 import { fmtCoord, fmtTime } from "../lib/util";
 import { useLive } from "../state/Auth";
 
@@ -12,7 +13,8 @@ function coordPill(device: Device): string | null {
   if (typeof device.lat !== "number" || typeof device.lng !== "number") return null;
   const lat = `${Math.abs(device.lat).toFixed(4)}° ${device.lat >= 0 ? "N" : "S"}`;
   const lng = `${Math.abs(device.lng).toFixed(4)}° ${device.lng >= 0 ? "E" : "W"}`;
-  return `${lat}, ${lng}${device.accuracy ? ` · ±${Math.round(device.accuracy)} m` : ""}`;
+  const net = normalizeNetworkLabel(device.connectionType);
+  return `${lat}, ${lng}${device.accuracy ? ` · ±${Math.round(device.accuracy)} m` : ""}${net !== "Unknown" ? ` · ${net}` : ""}`;
 }
 
 export default function Live() {
@@ -159,6 +161,12 @@ export default function Live() {
                   {selected.accuracy ? (
                     <>
                       <span className="mx-1.5 text-slate-600">·</span>±{Math.round(selected.accuracy)} m
+                    </>
+                  ) : null}
+                  {selected.connectionType && normalizeNetworkLabel(selected.connectionType) !== "Unknown" ? (
+                    <>
+                      <span className="mx-1.5 text-slate-600">·</span>
+                      <span className="text-cyan-200">{normalizeNetworkLabel(selected.connectionType)}</span>
                     </>
                   ) : null}
                   {selected.locationAt ? (

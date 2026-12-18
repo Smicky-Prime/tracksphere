@@ -4,6 +4,7 @@ import { Activity, Gauge, Lock, Radio, Wifi } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Card, DeviceSelect, EmptyState, ErrorNote, PageHeader, Spinner, Stat } from "../components/ui";
 import { api, ApiError, type Device, type NearbyNetwork, type WifiPoint } from "../lib/api";
+import { normalizeNetworkLabel } from "../lib/network";
 import { fmtTime, signalLabel } from "../lib/util";
 import { useLive } from "../state/Auth";
 
@@ -128,6 +129,44 @@ export default function WifiPage() {
               icon={<Activity size={15} />}
             />
           </div>
+
+          <Card
+            className="mb-4"
+            title="Current network"
+            action={
+              <span className="rounded-full border border-cyan-400/25 bg-cyan-500/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-cyan-200">
+                {normalizeNetworkLabel(selected.connectionType)}
+              </span>
+            }
+          >
+            <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+              <div>
+                <p className="text-[11px] muted">Network type</p>
+                <p className="mt-0.5 font-display text-xl font-semibold text-white">{normalizeNetworkLabel(selected.connectionType)}</p>
+              </div>
+              <div>
+                <p className="text-[11px] muted">Data speed</p>
+                <p className="mt-0.5 font-medium text-slate-100">
+                  {selected.networkDownlink !== null && selected.networkDownlink !== undefined ? `${selected.networkDownlink} Mbps` : "—"}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] muted">Latency</p>
+                <p className="mt-0.5 font-medium text-slate-100">
+                  {selected.networkRtt !== null && selected.networkRtt !== undefined ? `${Math.round(selected.networkRtt)} ms` : "—"}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] muted">Data saver</p>
+                <p className="mt-0.5 font-medium text-slate-100">
+                  {selected.networkSaveData === null || selected.networkSaveData === undefined ? "—" : selected.networkSaveData ? "On" : "Off"}
+                </p>
+              </div>
+            </div>
+            <p className="mt-3 text-[11px] muted">
+              Type shows the network the phone uses: 5G, 4G, 3G, 2G, Wi-Fi or Ethernet. A browser shows 5G only when the phone reports it. Many 5G phones report 4G.
+            </p>
+          </Card>
 
           <div className="grid gap-4 lg:grid-cols-2">
             <Card title="Signal history" bodyClass="p-0">

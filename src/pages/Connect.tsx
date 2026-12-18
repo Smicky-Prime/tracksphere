@@ -6,11 +6,13 @@ import { Bell, Check, Lightbulb, Lock, LogOut, MapPin, Pause, Play, ShieldCheck,
 import AuthPage from "./AuthPage";
 import { FullScreenLoader } from "../components/ui";
 import { api, ApiError, type Device } from "../lib/api";
+import { accuracyQuality, pickBestFix, pruneFixes, type GpsFix } from "../lib/gps";
+import { readNetworkInfo, type NetworkInfo } from "../lib/network";
 import { useAuth } from "../state/Auth";
 import { fmtCoord, fmtDuration, fmtTime, statusInfo, timeAgo } from "../lib/util";
 
 type Phase = "loading" | "consent" | "tracking" | "revoked" | "error";
-type Fix = { lat: number; lng: number; accuracy: number | null; at: number };
+type Fix = GpsFix;
 
 function describeClient(): { name: string; model: string; os: string } {
   const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
@@ -66,6 +68,7 @@ export default function ConnectPage() {
   const [allowControls, setAllowControls] = useState(false);
   const [lockCode, setLockCode] = useState("");
   const [lastFix, setLastFix] = useState<Fix | null>(null);
+  const [network, setNetwork] = useState<NetworkInfo>(() => readNetworkInfo());
   const [startedAt, setStartedAt] = useState<number>(Date.now());
   const [nowTick, setNowTick] = useState(0);
 
@@ -78,7 +81,7 @@ export default function ConnectPage() {
   const [pushState, setPushState] = useState<"off" | "busy" | "on">("off");
 
   const deviceRef = useRef<Device | null>(null);
-  const positionRef = useRef<GeolocationPosition | null>(null);
+  const fixesRef = useRef<Fix[]>([]);
   const lastFixRef = useRef<Fix | null>(null);
   const batteryRef = useRef<{ battery: number | null; charging: boolean | null }>({ battery: null, charging: null });
   const audioRef = useRef<any>(null);
@@ -119,6 +122,22 @@ export default function ConnectPage() {
       } catch {
         // ignore
       }
+    };
+  }, []);
+
+  // Live network state (online/offline and connection changes).
+  useEffect(() => {
+    const update = () => setNetwork(readNetworkInfo());
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    const nav: any = navigator;
+    const conn = nav.connection || nav.mozConnection || nav.webkitConnection;
+    conn?.addEventListener?.("change", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+      conn?.removeEventListener?.("change", update);
     };
   }, []);
 
@@ -307,11 +326,18 @@ export default function ConnectPage() {
     }
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
-        positionRef.current = pos;
         const c = pos.coords;
-        const fix: Fix = { lat: c.latitude, lng: c.longitude, accuracy: Number.isFinite(c.accuracy) ? c.accuracy : null, at: Date.now() };
-        lastFixRef.current = fix;
-        setLastFix(fix);
+        const fix: Fix = {
+          lat: c.latitude,
+          lng: c.longitude,
+          accuracy: Number.isFinite(c.accuracy) ? c.accuracy : null,
+          at: Date.now(),
+          speed: c.speed !== null && c.speed !== undefined && Number.isFinite(c.speed) && c.speed >= 0 ? c.speed : null,
+        };
+        fixesRef.current = pruneFixes([...fixesRef.current, fix]);
+        const best = pickBestFix(fixesRef.current) || fix;
+        lastFixRef.current = best;
+        setLastFix(best);
         setGeoError(null);
       },
       (err) => {
@@ -319,7 +345,8 @@ export default function ConnectPage() {
         else if (err.code === 3) setGeoError("Location is taking too long. Still trying…");
         else setGeoError("Could not get your location. Move to an open area and try again.");
       },
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 20_000 },
+      // No cached fixes: ask the phone for a fresh, high-accuracy GPS fix every time.
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 30_000 },
     );
 
     let sending = false;
@@ -327,24 +354,25 @@ export default function ConnectPage() {
       if (sending) return;
       const d = deviceRef.current;
       if (!d || !activeRef.current) return;
-      const pos = positionRef.current;
-      const fix = lastFixRef.current;
-      const lat = pos?.coords.latitude ?? fix?.lat;
-      const lng = pos?.coords.longitude ?? fix?.lng;
-      if (typeof lat !== "number" || typeof lng !== "number") return;
-      const conn: any = (navigator as any).connection || {};
+      const fix = pickBestFix(fixesRef.current);
+      if (!fix) return;
+      const net = readNetworkInfo();
+      setNetwork(net);
       const bat = batteryRef.current;
       const payload: Record<string, unknown> = {
-        lat,
-        lng,
-        accuracy: pos?.coords.accuracy ?? fix?.accuracy ?? null,
+        lat: fix.lat,
+        lng: fix.lng,
+        accuracy: fix.accuracy,
         battery: bat.battery,
         charging: bat.charging,
-        connectionType: !navigator.onLine ? "none" : conn.type || (conn.effectiveType ? String(conn.effectiveType) : "unknown"),
-        networkDownlink: typeof conn.downlink === "number" ? conn.downlink : null,
+        connectionType: net.label,
+        networkEffective: net.effectiveType,
+        networkDownlink: net.downlinkMbps,
+        networkRtt: net.rttMs,
+        networkSaveData: net.saveData,
       };
-      if (pos?.coords.speed !== null && pos?.coords.speed !== undefined && pos.coords.speed >= 0) {
-        payload.speedKmh = pos.coords.speed * 3.6;
+      if (fix.speed !== null && fix.speed >= 0) {
+        payload.speedKmh = fix.speed * 3.6;
       }
       sending = true;
       try {
@@ -480,10 +508,17 @@ export default function ConnectPage() {
       }
       if (!navigator.geolocation) throw new ApiError("This browser does not support location.", 400);
       const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 });
+        navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 30_000, maximumAge: 0 });
       });
-      positionRef.current = pos;
-      const fix: Fix = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy, at: Date.now() };
+      const c = pos.coords;
+      const fix: Fix = {
+        lat: c.latitude,
+        lng: c.longitude,
+        accuracy: Number.isFinite(c.accuracy) ? c.accuracy : null,
+        at: Date.now(),
+        speed: c.speed !== null && c.speed !== undefined && Number.isFinite(c.speed) && c.speed >= 0 ? c.speed : null,
+      };
+      fixesRef.current = [fix];
       lastFixRef.current = fix;
       setLastFix(fix);
       const data = await api<{ device: Device }>(`/devices/${encodeURIComponent(device.id)}/approve`, {
@@ -794,10 +829,10 @@ export default function ConnectPage() {
           <p className="font-semibold text-slate-100">While sharing is on, this browser sends:</p>
           <ul className="space-y-2 text-slate-300">
             <li className="flex gap-2">
-              <Check size={16} className="mt-0.5 shrink-0 text-cyan-300" /> Location: latitude, longitude and accuracy every 8 seconds.
+              <Check size={16} className="mt-0.5 shrink-0 text-cyan-300" /> Location: latitude, longitude and accuracy every 8 seconds. The browser uses high-accuracy GPS when it is available.
             </li>
             <li className="flex gap-2">
-              <Check size={16} className="mt-0.5 shrink-0 text-cyan-300" /> Battery level, connection type and estimated speed.
+              <Check size={16} className="mt-0.5 shrink-0 text-cyan-300" /> Battery level, network type (2G, 3G, 4G, 5G or Wi-Fi) and estimated speed.
             </li>
             <li className="flex gap-2">
               <Check size={16} className="mt-0.5 shrink-0 text-cyan-300" /> Nothing else. You can pause or stop at any time.
@@ -881,13 +916,27 @@ export default function ConnectPage() {
           <div className="rounded-xl border border-white/8 bg-white/[0.02] px-3 py-2">
             <p className="text-[11px] muted">Last position</p>
             <p className="text-xs text-slate-100">{fmtCoord(lastFix?.lat ?? device.lat, lastFix?.lng ?? device.lng)}</p>
-            <p className="text-[10px] muted">{lastFix ? `${fmtTime(lastFix.at)} · ±${Math.round(lastFix.accuracy ?? 0)} m` : "Waiting for GPS…"}</p>
+            <p className="text-[10px] muted">
+              {lastFix
+                ? `${fmtTime(lastFix.at)} · ±${Math.round(lastFix.accuracy ?? 0)} m · ${accuracyQuality(lastFix.accuracy).label}`
+                : "Waiting for GPS…"}
+            </p>
           </div>
         </div>
+        {lastFix && lastFix.accuracy !== null && lastFix.accuracy > 30 ? (
+          <p className="mt-2 text-[11px] text-amber-200/80">
+            Accuracy is still low. For a closer fix, keep GPS on, go outdoors or near a window, and wait a few seconds.
+          </p>
+        ) : null}
         <p className="mt-2 text-[11px] muted">
           Last report: {device.lastSeenAt ? timeAgo(device.lastSeenAt) : "not yet"}
           {device.battery !== null && device.battery !== undefined ? ` · Battery ${device.battery}%` : ""}
-          {device.connectionType ? ` · ${device.connectionType}` : ""}
+        </p>
+        <p className="mt-1 text-[11px] muted">
+          Network: <span className="font-medium text-slate-200">{network.label}</span>
+          {network.downlinkMbps !== null ? ` · ${network.downlinkMbps} Mbps` : ""}
+          {network.rttMs !== null ? ` · ${Math.round(network.rttMs)} ms` : ""}
+          {network.saveData ? " · Data saver on" : ""}
         </p>
       </div>
 

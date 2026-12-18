@@ -4,6 +4,7 @@ import { Battery, Copy, Lightbulb, Lock, Pause, Play, Smartphone, Trash2, Vibrat
 import { Link } from "react-router-dom";
 import { Card, EmptyState, ErrorNote, PageHeader, Spinner } from "../components/ui";
 import { api, ApiError, type Device } from "../lib/api";
+import { normalizeNetworkLabel } from "../lib/network";
 import { batteryTone, fmtCoord, fmtDateTime, fmtTime, statusInfo, timeAgo } from "../lib/util";
 import { useLive } from "../state/Auth";
 
@@ -148,7 +149,7 @@ export default function Devices() {
                       <Battery size={13} className={batteryTone(d.battery)} />
                       <span className={batteryTone(d.battery)}>{d.battery !== null && d.battery !== undefined ? `${d.battery}%` : "—"}</span>
                     </span>
-                    <span>{d.connectionType || "unknown"}</span>
+                    <span>{normalizeNetworkLabel(d.connectionType)}</span>
                     <span>Last seen {timeAgo(d.lastSeenAt)}</span>
                   </div>
                 </button>
@@ -211,6 +212,14 @@ export default function Devices() {
                       <dd className="text-slate-100">
                         {selected.locationAt ? `${fmtTime(selected.locationAt)} · ${timeAgo(selected.locationAt)}` : "No fix"}
                       </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] muted">GPS accuracy</dt>
+                      <dd className="text-slate-100">{selected.accuracy ? `±${Math.round(selected.accuracy)} m` : "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] muted">Network</dt>
+                      <dd className="text-slate-100">{normalizeNetworkLabel(selected.connectionType)}</dd>
                     </div>
                     <div>
                       <dt className="text-[11px] muted">Enrolled</dt>

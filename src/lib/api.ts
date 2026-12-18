@@ -87,6 +87,9 @@ export type Device = {
   charging: boolean | null;
   connectionType: string | null;
   networkDownlink: number | null;
+  networkRtt: number | null;
+  networkSaveData: boolean | null;
+  networkEffective: string | null;
   lat: number | null;
   lng: number | null;
   accuracy: number | null;

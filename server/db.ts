@@ -66,6 +66,9 @@ CREATE TABLE IF NOT EXISTS devices (
   charging INTEGER,
   connection_type TEXT,
   network_downlink REAL,
+  network_rtt REAL,
+  network_save_data INTEGER,
+  network_effective TEXT,
   lat REAL,
   lng REAL,
   accuracy REAL,
@@ -154,6 +157,9 @@ ensureColumn("users", "role", "TEXT NOT NULL DEFAULT 'owner'");
 ensureColumn("devices", "client_key_hash", "TEXT");
 ensureColumn("devices", "controls_approved_at", "INTEGER");
 ensureColumn("devices", "lock_code_hash", "TEXT");
+ensureColumn("devices", "network_rtt", "REAL");
+ensureColumn("devices", "network_save_data", "INTEGER");
+ensureColumn("devices", "network_effective", "TEXT");
 
 try {
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub)");

@@ -138,6 +138,9 @@ function publicDevice(d: any, extra: Record<string, unknown> = {}) {
     charging: d.charging === null || d.charging === undefined ? null : !!d.charging,
     connectionType: d.connection_type,
     networkDownlink: d.network_downlink,
+    networkRtt: d.network_rtt ?? null,
+    networkSaveData: d.network_save_data === null || d.network_save_data === undefined ? null : !!d.network_save_data,
+    networkEffective: d.network_effective ?? null,
     lat: d.lat,
     lng: d.lng,
     accuracy: d.accuracy,
@@ -570,6 +573,9 @@ async function handleDevices(req: Request, url: URL, route: string[]): Promise<R
     const charging = body.charging === true ? 1 : body.charging === false ? 0 : null;
     const connectionType = cleanString(body.connectionType, 20) || "unknown";
     const downlink = finiteNumber(body.networkDownlink);
+    const rtt = finiteNumber(body.networkRtt);
+    const saveData = body.networkSaveData === true ? 1 : body.networkSaveData === false ? 0 : null;
+    const networkEffective = cleanString(body.networkEffective, 20) || null;
     const speed = finiteNumber(body.speedKmh);
     const wifi = body.wifi && typeof body.wifi === "object" ? body.wifi : {};
     const wifiSsid = cleanString(wifi.ssid, 100) || null;
@@ -581,9 +587,10 @@ async function handleDevices(req: Request, url: URL, route: string[]): Promise<R
 
     db.query(
       `UPDATE devices SET last_seen_at = ?, battery = COALESCE(?, battery), charging = ?, connection_type = ?, network_downlink = ?,
+       network_rtt = ?, network_save_data = ?, network_effective = ?,
        lat = ?, lng = ?, accuracy = ?, location_at = ?, speed_kmh = ?, wifi_ssid = ?, wifi_dbm = ?, wifi_band = ?, wifi_link = ?, wifi_quality = ?
        WHERE id = ?`,
-    ).run(t, batteryInt, charging, connectionType, downlink, lat, lng, accuracy, t, speed, wifiSsid, wifiDbm, wifiBand, wifiLink, wifiQuality, device.id);
+    ).run(t, batteryInt, charging, connectionType, downlink, rtt, saveData, networkEffective, lat, lng, accuracy, t, speed, wifiSsid, wifiDbm, wifiBand, wifiLink, wifiQuality, device.id);
 
     db.query("INSERT INTO history (device_id, lat, lng, accuracy, battery, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(
       device.id,

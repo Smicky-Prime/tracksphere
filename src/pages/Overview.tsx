@@ -5,6 +5,7 @@ import { Activity, Battery, ChevronRight, Clock, MapPin, Plus, RefreshCw, Smartp
 import MapView, { type TrailPoint } from "../components/MapView";
 import { Card, EmptyState, ErrorNote, PageHeader, Stat, Spinner } from "../components/ui";
 import { api, ApiError, type ActivityItem, type Device, type HistoryPoint } from "../lib/api";
+import { networkDetail, normalizeNetworkLabel } from "../lib/network";
 import { fmtCoord, fmtSpeed, fmtTime, signalLabel, statusInfo, timeAgo } from "../lib/util";
 import { loadBasemap, saveBasemap, type BasemapId } from "../lib/basemaps";
 import { useLive } from "../state/Auth";
@@ -74,6 +75,8 @@ export default function Overview() {
   const activeCount = devices.filter((d) => d.status === "active").length;
   const locatedCount = devices.filter((d) => typeof d.lat === "number" && typeof d.lng === "number").length;
   const signal = signalLabel(selected?.wifiDbm);
+  const netLabel = normalizeNetworkLabel(selected?.connectionType);
+  const netDetail = selected ? networkDetail(selected) : "";
   const fitKey = devices.map((d) => d.id).join(",");
 
   const batteryValues = devices.map((d) => d.battery).filter((b): b is number => typeof b === "number");
@@ -192,8 +195,14 @@ export default function Overview() {
                     <dd className="font-medium text-slate-100">{fmtSpeed(selected.speedKmh)}</dd>
                   </div>
                   <div>
-                    <dt className="text-[11px] text-slate-500">Connection</dt>
-                    <dd className="font-medium capitalize text-slate-100">{selected.connectionType || "unknown"}</dd>
+                    <dt className="text-[11px] text-slate-500">Network</dt>
+                    <dd className="font-medium text-slate-100">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Activity size={13} className="text-cyan-300" />
+                        {netLabel}
+                      </span>
+                      {netDetail ? <span className="block text-[11px] font-normal text-slate-500">{netDetail}</span> : null}
+                    </dd>
                   </div>
                   <div>
                     <dt className="text-[11px] text-slate-500">Wi-Fi signal</dt>
