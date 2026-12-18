@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS devices (
   network_rtt REAL,
   network_save_data INTEGER,
   network_effective TEXT,
+  network_name TEXT,
   lat REAL,
   lng REAL,
   accuracy REAL,
@@ -160,6 +161,7 @@ ensureColumn("devices", "lock_code_hash", "TEXT");
 ensureColumn("devices", "network_rtt", "REAL");
 ensureColumn("devices", "network_save_data", "INTEGER");
 ensureColumn("devices", "network_effective", "TEXT");
+ensureColumn("devices", "network_name", "TEXT");
 
 try {
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub)");

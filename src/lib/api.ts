@@ -90,6 +90,7 @@ export type Device = {
   networkRtt: number | null;
   networkSaveData: boolean | null;
   networkEffective: string | null;
+  networkName: string | null;
   lat: number | null;
   lng: number | null;
   accuracy: number | null;

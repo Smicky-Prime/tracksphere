@@ -73,3 +73,58 @@ export function networkDetail(d: {
   if (d.networkSaveData) parts.push("Data saver");
   return parts.join(" · ");
 }
+
+// Look up the network's ISP / carrier name from the public IP address.
+// Uses a free, keyless endpoint. Returns null on failure. Cached in localStorage.
+const CACHE_KEY = "ts_network_name";
+const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+
+type CachedName = { name: string; at: number };
+
+function readCache(): CachedName | null {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedName;
+    if (!parsed || typeof parsed.name !== "string" || typeof parsed.at !== "number") return null;
+    if (Date.now() - parsed.at > CACHE_TTL_MS) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCache(name: string) {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ name, at: Date.now() }));
+  } catch {
+    // Storage blocked; ignore.
+  }
+}
+
+export function clearNetworkNameCache() {
+  try {
+    localStorage.removeItem(CACHE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export async function lookupNetworkName(): Promise<string | null> {
+  const cached = readCache();
+  if (cached) return cached.name;
+  try {
+    const res = await fetch("https://api.ip.sb/geoip", { method: "GET" });
+    if (!res.ok) return null;
+    const data: any = await res.json();
+    const name =
+      (typeof data?.isp === "string" && data.isp.trim()) ||
+      (typeof data?.asn_organization === "string" && data.asn_organization.trim()) ||
+      (typeof data?.organization === "string" && data.organization.trim()) ||
+      null;
+    if (name) writeCache(name);
+    return name;
+  } catch {
+    return null;
+  }
+}

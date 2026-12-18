@@ -222,6 +222,10 @@ export default function Devices() {
                       <dd className="text-slate-100">{normalizeNetworkLabel(selected.connectionType)}</dd>
                     </div>
                     <div>
+                      <dt className="text-[11px] muted">Network name</dt>
+                      <dd className="text-slate-100">{selected.networkName || "—"}</dd>
+                    </div>
+                    <div>
                       <dt className="text-[11px] muted">Enrolled</dt>
                       <dd className="text-slate-100">{fmtDateTime(selected.createdAt)}</dd>
                     </div>

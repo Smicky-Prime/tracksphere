@@ -202,6 +202,7 @@ export default function Overview() {
                         {netLabel}
                       </span>
                       {netDetail ? <span className="block text-[11px] font-normal text-slate-500">{netDetail}</span> : null}
+                      {selected.networkName ? <span className="block text-[11px] font-normal text-slate-500">{selected.networkName}</span> : null}
                     </dd>
                   </div>
                   <div>

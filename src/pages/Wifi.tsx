@@ -139,7 +139,7 @@ export default function WifiPage() {
               </span>
             }
           >
-            <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3 lg:grid-cols-5">
               <div>
                 <p className="text-[11px] muted">Network type</p>
                 <p className="mt-0.5 font-display text-xl font-semibold text-white">{normalizeNetworkLabel(selected.connectionType)}</p>
@@ -160,6 +160,12 @@ export default function WifiPage() {
                 <p className="text-[11px] muted">Data saver</p>
                 <p className="mt-0.5 font-medium text-slate-100">
                   {selected.networkSaveData === null || selected.networkSaveData === undefined ? "—" : selected.networkSaveData ? "On" : "Off"}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] muted">Network name</p>
+                <p className="mt-0.5 font-medium text-slate-100">
+                  {selected.networkName || "—"}
                 </p>
               </div>
             </div>

@@ -7,7 +7,7 @@ import AuthPage from "./AuthPage";
 import { FullScreenLoader } from "../components/ui";
 import { api, ApiError, type Device } from "../lib/api";
 import { accuracyQuality, pickBestFix, pruneFixes, type GpsFix } from "../lib/gps";
-import { readNetworkInfo, type NetworkInfo } from "../lib/network";
+import { clearNetworkNameCache, lookupNetworkName, readNetworkInfo, type NetworkInfo } from "../lib/network";
 import { useAuth } from "../state/Auth";
 import { fmtCoord, fmtDuration, fmtTime, statusInfo, timeAgo } from "../lib/util";
 
@@ -69,6 +69,7 @@ export default function ConnectPage() {
   const [lockCode, setLockCode] = useState("");
   const [lastFix, setLastFix] = useState<Fix | null>(null);
   const [network, setNetwork] = useState<NetworkInfo>(() => readNetworkInfo());
+  const [networkName, setNetworkName] = useState<string | null>(null);
   const [startedAt, setStartedAt] = useState<number>(Date.now());
   const [nowTick, setNowTick] = useState(0);
 
@@ -141,6 +142,31 @@ export default function ConnectPage() {
     };
   }, []);
 
+
+  // Look up the network (carrier/ISP) name and refresh when the connection changes.
+  useEffect(() => {
+    let cancelled = false;
+    const run = async () => {
+      const name = await lookupNetworkName();
+      if (!cancelled && name) setNetworkName(name);
+    };
+    void run();
+    const update = () => {
+      clearNetworkNameCache();
+      void run();
+    };
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    const nav: any = navigator;
+    const conn = nav.connection || nav.mozConnection || nav.webkitConnection;
+    conn?.addEventListener?.("change", update);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+      conn?.removeEventListener?.("change", update);
+    };
+  }, []);
   const enroll = useCallback(async () => {
     if (!user) return;
     setPhase("loading");
@@ -169,6 +195,7 @@ export default function ConnectPage() {
       const d = data.device;
       deviceRef.current = d;
       setDevice(d);
+      if (d.networkName) setNetworkName(d.networkName);
       if (d.status === "revoked") {
         setPhase("revoked");
         return;
@@ -370,6 +397,7 @@ export default function ConnectPage() {
         networkDownlink: net.downlinkMbps,
         networkRtt: net.rttMs,
         networkSaveData: net.saveData,
+        networkName: networkName || undefined,
       };
       if (fix.speed !== null && fix.speed >= 0) {
         payload.speedKmh = fix.speed * 3.6;
@@ -378,6 +406,7 @@ export default function ConnectPage() {
       try {
         const data = await api<{ device: Device }>(`/devices/${d.id}/telemetry`, { method: "POST", json: payload });
         setTelemetryError(null);
+        if (data.device.networkName) setNetworkName(data.device.networkName);
         if (data.device.status !== deviceRef.current?.status) {
           deviceRef.current = data.device;
           setDevice(data.device);
@@ -933,7 +962,7 @@ export default function ConnectPage() {
           {device.battery !== null && device.battery !== undefined ? ` · Battery ${device.battery}%` : ""}
         </p>
         <p className="mt-1 text-[11px] muted">
-          Network: <span className="font-medium text-slate-200">{network.label}</span>
+          Network: <span className="font-medium text-slate-200">{network.label}{networkName ? ` · ${networkName}` : ""}</span>
           {network.downlinkMbps !== null ? ` · ${network.downlinkMbps} Mbps` : ""}
           {network.rttMs !== null ? ` · ${Math.round(network.rttMs)} ms` : ""}
           {network.saveData ? " · Data saver on" : ""}

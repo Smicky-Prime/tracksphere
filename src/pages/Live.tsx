@@ -169,6 +169,9 @@ export default function Live() {
                       <span className="text-cyan-200">{normalizeNetworkLabel(selected.connectionType)}</span>
                     </>
                   ) : null}
+                  {selected.networkName ? (
+                    <span className="text-slate-400"> · {selected.networkName}</span>
+                  ) : null}
                   {selected.locationAt ? (
                     <>
                       <span className="mx-1.5 text-slate-600">·</span>
