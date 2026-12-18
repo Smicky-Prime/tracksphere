@@ -1,0 +1,32 @@
+# TrackSphere — named Cloudflare Tunnel (stable hostname instead of a random
+# trycloudflare.com URL).
+#
+# One-time setup, once tracksphere.com is a zone in your Cloudflare account:
+#   ./.tools/cloudflared.exe tunnel login              # browser sign-in
+#   ./.tools/cloudflared.exe tunnel create tracksphere # prints a tunnel UUID
+#   ./.tools/cloudflared.exe tunnel route dns tracksphere tracksphere.com
+#   ./.tools/cloudflared.exe tunnel route dns tracksphere www.tracksphere.com
+#   mkdir -p "$USERPROFILE/.cloudflared"
+#   cp deploy/cloudflared-config.yml "$USERPROFILE/.cloudflared/config.yml"
+#   ./.tools/cloudflared.exe tunnel run tracksphere
+#
+# Install as a Windows service so it survives reboots:
+#   ./.tools/cloudflared.exe service install
+#
+# Replace <TUNNEL-UUID> below with the UUID printed by `tunnel create`.
+
+tunnel: <TUNNEL-UUID>
+credentials-file: C:\\Users\\Hp\\.cloudflared\\<TUNNEL-UUID>.json
+
+ingress:
+  # The app itself: API + built frontend on one port.
+  - hostname: tracksphere.com
+    service: http://127.0.0.1:3001
+    originRequest:
+      # /api/stream is server-sent events; do not buffer it.
+      disableChunkedEncoding: false
+      noTLSVerify: false
+  - hostname: www.tracksphere.com
+    service: http://127.0.0.1:3001
+  # Anything else is refused.
+  - service: http_status:404

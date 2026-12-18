@@ -1,0 +1,22 @@
+# Hostless reads this file on each deploy and applies these settings.
+# The full free pool is 0.5 vCPU / 1024 MB RAM, so stay inside it.
+build:
+  system: docker
+  dockerfile_path: "./Dockerfile"
+
+# Hostless sets PORT (for example 8000). TrackSphere reads TS_PORT or PORT.
+start_command: "sh -c 'TS_PORT=$PORT exec bun run start'"
+
+scaling:
+  trigger: http_requests
+  min_replicas: 1
+  max_replicas: 1
+  min_cpu: 0.1
+  max_cpu: 0.25
+  min_memory: 256
+  max_memory: 512
+
+health_check:
+  type: http
+  http_path: "/api/health"
+  interval_in_seconds: 15

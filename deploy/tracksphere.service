@@ -1,0 +1,50 @@
+# TrackSphere — systemd unit for a VPS (optional; Hostless is the free path, see deploy/hostless.md).
+# Public address: https://tracksphere.int.yt (see deploy/Caddyfile).
+# Install:
+#   sudo cp deploy/tracksphere.service /etc/systemd/system/tracksphere.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now tracksphere
+#
+# Expects:
+#   /opt/tracksphere            project checkout, `bun install && bun run build` done
+#   /etc/tracksphere.env        environment (see below)
+#   /var/lib/tracksphere        SQLite data dir, created by StateDirectory
+#
+# /etc/tracksphere.env contents:
+#   NODE_ENV=production
+#   GOOGLE_CLIENT_ID=308819413420-....apps.googleusercontent.com
+#   # Add https://tracksphere.int.yt to the OAuth client's authorized JavaScript origins.
+#   TS_DATA_DIR=/var/lib/tracksphere
+#   TS_DEV_LINKS=0
+#   TS_PORT=3001
+#   TS_HOST=127.0.0.1
+
+[Unit]
+Description=TrackSphere device locator
+Documentation=https://github.com/
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tracksphere
+Group=tracksphere
+WorkingDirectory=/opt/tracksphere
+EnvironmentFile=/etc/tracksphere.env
+ExecStart=/usr/local/bin/bun run start
+Restart=always
+RestartSec=3
+StateDirectory=tracksphere
+UMask=0077
+
+# Hardening: read-only system, writable only where the app needs it.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadWritePaths=/var/lib/tracksphere
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,25 @@
+# TrackSphere — Caddy reverse proxy for a VPS (optional).
+# For the free Hostless setup, see deploy/hostless.md; Hostless provides HTTPS.
+# Install to /etc/caddy/Caddyfile, then: sudo systemctl reload caddy
+# Caddy obtains and renews the HTTPS certificate for tracksphere.int.yt
+# automatically and sends X-Forwarded-Proto: https, which the app uses for
+# secure cookies and links. Logs go to the system journal (journalctl -u caddy).
+#
+# The free subdomain tracksphere.int.yt must point (A record) at the VM's
+# public IPv4 address, and ports 80 and 443 must be open.
+
+tracksphere.int.yt {
+	encode zstd gzip
+
+	reverse_proxy 127.0.0.1:3001 {
+		# /api/stream is server-sent events; without this Caddy buffers them.
+		flush_interval -1
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+}
